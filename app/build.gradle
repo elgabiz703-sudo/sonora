@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'com.sonora.app'
+  compileSdk 34
+  defaultConfig { applicationId 'com.sonora.app'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+}
