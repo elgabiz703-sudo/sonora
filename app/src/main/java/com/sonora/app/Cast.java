@@ -14,7 +14,7 @@ public class Cast {
   final Map<String, Uri> archivos = new ConcurrentHashMap<>();
   private final Activity act;
   private final ExecutorService cola = Executors.newSingleThreadExecutor();
-  private volatile String control, host, clave = "", titulo = "";
+  private volatile String sonido, control, host, clave = "", titulo = "";
   private volatile Uri actual;
   private ServerSocket servidor;
   Cast(Activity a) { act = a; }
@@ -45,6 +45,7 @@ public class Cast {
             String[] r = lista.get(nombres.get(i));
             control = r == null ? null : r[0];
             host = r == null ? null : r[1];
+            sonido = r == null ? null : r[2];
             if (control != null) enviar();
           })).show();
       });
@@ -76,7 +77,9 @@ public class Cast {
           Matcher n = Pattern.compile("<friendlyName>(.*?)</friendlyName>").matcher(xml);
           Matcher u = Pattern.compile("service:AVTransport:1</serviceType>[\\s\\S]*?<controlURL>(.*?)</controlURL>").matcher(xml);
           Matcher sala = Pattern.compile("<roomName>(.*?)</roomName>").matcher(xml);
-          if (n.find() && u.find()) res.put(sala.find() ? sala.group(1) + " (Sonos)" : n.group(1), new String[]{new URL(url, u.group(1)).toString(), url.getHost()});
+          Matcher v = Pattern.compile("service:RenderingControl:1</serviceType>[\\s\\S]*?<controlURL>(.*?)</controlURL>").matcher(xml);
+          String vol = v.find() ? new URL(url, v.group(1)).toString() : null;
+          if (n.find() && u.find()) res.put(sala.find() ? sala.group(1) + " (Sonos)" : n.group(1), new String[]{new URL(url, u.group(1)).toString(), url.getHost(), vol});
         } catch (IOException e) { /* sin respuesta todavia */ }
       }
     } catch (Exception e) { aviso("Error al buscar: " + e.getMessage()); }
@@ -100,6 +103,35 @@ public class Cast {
       orden("Play", "<Speed>1</Speed>");
       aviso("Transmitiendo: " + titulo);
     } catch (Exception e) { aviso("No se pudo transmitir: " + e.getMessage()); }
+  }
+
+  @JavascriptInterface public void volumen(int n) { cola.execute(() -> ponerVolumen(n)); }
+  void subir(int paso) {
+    cola.execute(() -> {
+      Matcher m = Pattern.compile("<CurrentVolume>(\\d+)<").matcher(rc("GetVolume", ""));
+      if (m.find()) ponerVolumen(Integer.parseInt(m.group(1)) + paso);
+    });
+  }
+  private void ponerVolumen(int n) {
+    int v = Math.max(0, Math.min(100, n));
+    rc("SetVolume", "<DesiredVolume>" + v + "</DesiredVolume>");
+    aviso("Volumen de la bocina: " + v);
+  }
+  private String rc(String accion, String extra) {
+    String destino = sonido;
+    if (destino == null) return "";
+    try {
+      HttpURLConnection c = (HttpURLConnection) new URL(destino).openConnection();
+      c.setConnectTimeout(3000); c.setReadTimeout(3000); c.setDoOutput(true);
+      c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"");
+      c.setRequestProperty("SOAPACTION", "\"urn:schemas-upnp-org:service:RenderingControl:1#" + accion + "\"");
+      String x = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+          + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:" + accion
+          + " xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><InstanceID>0</InstanceID><Channel>Master</Channel>"
+          + extra + "</u:" + accion + "></s:Body></s:Envelope>";
+      try (OutputStream o = c.getOutputStream()) { o.write(x.getBytes("UTF-8")); }
+      try (Scanner sc = new Scanner(c.getInputStream(), "UTF-8").useDelimiter("\\A")) { return sc.hasNext() ? sc.next() : ""; }
+    } catch (Exception e) { aviso("No se pudo cambiar el volumen"); return ""; }
   }
 
   private static String extension(String nombre) {

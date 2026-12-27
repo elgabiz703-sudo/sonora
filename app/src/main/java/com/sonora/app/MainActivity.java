@@ -46,6 +46,22 @@ public class MainActivity extends Activity {
     else cast.aviso("Sin permiso de música. Actívalo en Ajustes > Apps > Sonora > Permisos.");
   }
 
+  @JavascriptInterface public void sonando() {
+    runOnUiThread(() -> {
+      try { startForegroundService(new Intent(this, Fondo.class)); } catch (Exception e) { /* ya en segundo plano */ }
+    });
+  }
+  @Override public void onBackPressed() { moveTaskToBack(true); }
+  @Override protected void onDestroy() { stopService(new Intent(this, Fondo.class)); super.onDestroy(); }
+  @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+    int k = e.getKeyCode();
+    if (cast.activo() && (k == android.view.KeyEvent.KEYCODE_VOLUME_UP || k == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+      if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) cast.subir(k == android.view.KeyEvent.KEYCODE_VOLUME_UP ? 4 : -4);
+      return true;
+    }
+    return super.dispatchKeyEvent(e);
+  }
+
   private WebResourceResponse responder(Uri u) {
     java.util.List<String> p = u.getPathSegments();
     if (!"sonora.local".equals(u.getHost()) || p.size() != 2) return null;
@@ -72,7 +88,9 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle estado) {
     super.onCreate(estado);
-    web = new WebView(this);
+    web = new WebView(this) {
+      @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(android.view.View.VISIBLE); }
+    };
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setDomStorageEnabled(true);
     web.getSettings().setMediaPlaybackRequiresUserGesture(false);
