@@ -32,7 +32,7 @@ button.on{background:#ff7a59;color:#140f1f}input[type=range]{accent-color:#ff7a5
 <script>
 const $=id=>document.getElementById(id),au=$('au');
 const SIN="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#4a3670"/><text x="50" y="68" font-size="52" text-anchor="middle" fill="#ff7a59">♪</text></svg>');
-let temas=[],vista=[],actual=null,album=null,soloFav=false,azar=false,repetir=false,ctx,bandas=[],gan;
+let temas=[],vista=[],actual=null,album=null,soloFav=false,azar=false,repetir=false,limite=150,ctx,bandas=[],gan;
 const guarda=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const lee=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const favs=new Set(lee('favs',[]));
@@ -106,16 +106,18 @@ async function cargar(e){
  e.target.value='';pintar();
 }
 function el(tag,clase,texto){const x=document.createElement(tag);if(clase)x.className=clase;if(texto)x.textContent=texto;return x}
-function foto(src){const i=el('img');i.src=src;i.alt='';i.onerror=()=>{i.onerror=null;i.src=SIN};return i}
+function foto(src){const i=el('img');i.loading='lazy';i.src=src;i.alt='';i.onerror=()=>{i.onerror=null;i.src=SIN};return i}
 function pintar(){
  const q=$('q').value.toLowerCase(),vistos=new Set();
- $('albumes').replaceChildren(...temas.filter(t=>!vistos.has(t.album)&&vistos.add(t.album)).map(t=>{
+ $('albumes').replaceChildren(...temas.filter(t=>!vistos.has(t.album)&&vistos.add(t.album)).slice(0,60).map(t=>{
   const d=el('div','al');d.append(foto(t.img),el('div','',(album==t.album?'✓ ':'')+t.album));d.onclick=()=>{album=album==t.album?null:t.album;pintar()};return d}));
  vista=temas.filter(t=>(!album||t.album==album)&&(!soloFav||favs.has(t.clave))&&(t.titulo+t.artista+t.album).toLowerCase().includes(q));
- $('lista').replaceChildren(...vista.map(t=>{
+ $('lista').replaceChildren(...vista.slice(0,limite).map(t=>{
   const d=el('div','t'+(t==actual?' act':'')),b=el('button','',favs.has(t.clave)?'♥':'♡');
   b.style.padding='4px';b.onclick=e=>{e.stopPropagation();favs.has(t.clave)?favs.delete(t.clave):favs.add(t.clave);guarda('favs',[...favs]);pintar()};
   d.append(foto(t.img),el('span','',t.titulo),el('span','',t.artista),el('span','',t.album),b);d.onclick=()=>tocar(t);return d}));
+ if(vista.length>limite){const m=el('button','','Mostrar más ('+(vista.length-limite)+')');m.onclick=()=>{limite+=150;pintar()};$('lista').append(m)}
+ if(!temas.length)$('lista').textContent='No hay canciones todavía.';
 }
 
 /* ---- audio y ecualizador ---- */
@@ -137,7 +139,7 @@ function audio(){
 $('pre').oninput=e=>{if(gan)gan.gain.value=10**(e.target.value/20)};
 function tocar(t){
  if(window.Android){au.muted=Android.activo();Android.pista(t.clave,t.titulo)}
- audio();if(au.src)URL.revokeObjectURL(au.src);actual=t;au.src=URL.createObjectURL(t.f);
+ audio();if(au.src.startsWith('blob:'))URL.revokeObjectURL(au.src);actual=t;au.src=t.url||URL.createObjectURL(t.f);guarda('ultima',t.clave);
  au.play().catch(()=>$('artista').textContent='No se puede reproducir este archivo');
  $('grande').src=t.img;$('titulo').textContent=t.titulo;$('artista').textContent=t.artista+' · '+t.album;
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.titulo,artist:t.artista,album:t.album,artwork:[{src:t.img}]});
@@ -162,5 +164,21 @@ document.onkeydown=e=>{if(e.code=='Space'&&!/INPUT|BUTTON|SELECT/.test(e.target.
 if(window.Android){$('cast').hidden=false;$('cast').onclick=()=>Android.elegir();
  let antes=false;setInterval(()=>{const a=Android.activo();au.muted=a;if(a&&!antes)au.currentTime=0;antes=a},1000);
  au.addEventListener('play',()=>{au.muted=Android.activo();Android.estado(true)});au.addEventListener('pause',()=>{if(!au.ended)Android.estado(false)})}
+function escanear(){
+ $('lista').textContent='Buscando canciones…';
+ const r=Telefono.escanear();
+ if(r===null){$('lista').textContent='Permite el acceso a la música para ver tus canciones.';return}
+ temas=JSON.parse(r).map(c=>({clave:c.clave,titulo:c.titulo,artista:c.artista||'Artista desconocido',album:c.album||'Sin álbum',
+  url:'https://sonora.local/media/'+c.id,img:'https://sonora.local/art/'+c.id}));
+ pintar();
+ const u=temas.find(t=>t.clave==lee('ultima',''));
+ if(u&&!actual){actual=u;au.src=u.url;$('grande').src=u.img;$('titulo').textContent=u.titulo;$('artista').textContent=u.artista+' · '+u.album;if(window.Android)Android.pista(u.clave,u.titulo);pintar()}
+}
+if(window.Telefono){
+ $('dir').parentElement.hidden=$('files').parentElement.hidden=true;
+ const b=el('button','','⟳ Buscar canciones');b.onclick=escanear;document.querySelector('header').append(b);
+ $('grande').onerror=()=>{$('grande').src=SIN};
+ setTimeout(escanear,100);
+}
 $('dir').onchange=$('files').onchange=cargar;$('q').oninput=pintar;$('grande').src=SIN;
 </script></body></html>
